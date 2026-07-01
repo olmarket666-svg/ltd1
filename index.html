@@ -209,6 +209,23 @@
 
   .empty{ color:var(--muted-2); font-size:13px; font-family:'Space Mono',monospace; padding:10px 0; }
   [hidden]{ display:none !important; }
+
+  /* ---------- accordéon semaines ---------- */
+  .week-block{ border:1px solid var(--line); margin-bottom:10px; }
+  .week-header{
+    display:flex; align-items:center; justify-content:space-between; gap:10px;
+    padding:13px 16px; cursor:pointer; user-select:none;
+  }
+  .week-header:hover{ background:rgba(23,22,15,0.04); }
+  .week-header .range{ font-family:'Space Mono',monospace; font-weight:700; font-size:13.5px; }
+  .week-header .range .tag{ background:var(--red); color:var(--paper); font-size:10px; padding:2px 6px; margin-left:8px; letter-spacing:0.5px;}
+  .week-header .summary{ font-family:'Space Mono',monospace; font-size:12px; color:var(--muted-2); text-align:right; flex:1; padding:0 10px;}
+  .week-header .caret{ font-family:'Space Mono',monospace; font-size:16px; font-weight:700; width:16px; text-align:center; flex-shrink:0;}
+  .week-body{ padding:4px 16px 16px; border-top:1px solid var(--line); }
+  .week-body .mini-stats{ display:flex; gap:18px; flex-wrap:wrap; padding:12px 0; font-family:'Space Mono',monospace; font-size:12.5px;}
+  .week-body .mini-stats b{ display:block; font-size:16px; font-family:'Archivo Black',sans-serif; }
+  .week-body .mini-stats .money b{ color:var(--green); }
+  .week-body .mini-stats .perso b{ color:var(--red); }
 </style>
 </head>
 <body>
@@ -282,8 +299,8 @@
     </div>
 
     <div class="card">
-      <h2><span class="eyebrow">03</span> Historique</h2>
-      <div id="services-history"></div>
+      <h2><span class="eyebrow">03</span> Historique par semaine</h2>
+      <div id="services-semaines"></div>
     </div>
   </div>
 
@@ -339,19 +356,8 @@
     </div>
 
     <div class="card" style="margin-top:18px;">
-      <h2><span class="eyebrow">02</span> Cette semaine</h2>
-      <table>
-        <tbody>
-          <tr><td>Chiffre d'entreprise (semaine)</td><td class="mono" style="text-align:right;" id="stat-week-total">$0</td></tr>
-          <tr><td>Argent personnel (semaine)</td><td class="mono" style="text-align:right;" id="stat-week-perso">$0</td></tr>
-          <tr><td>Nombre de factures (semaine)</td><td class="mono" style="text-align:right;" id="stat-week-count">0</td></tr>
-        </tbody>
-      </table>
-    </div>
-
-    <div class="card">
-      <h2><span class="eyebrow">03</span> Détail par produit</h2>
-      <div id="chiffres-produits"></div>
+      <h2><span class="eyebrow">02</span> Détail par semaine</h2>
+      <div id="chiffres-semaines"></div>
     </div>
   </div>
 
@@ -540,6 +546,27 @@ function isoWeekInfo(date){
   return { year: d.getUTCFullYear(), week };
 }
 
+function mondayOfIsoWeek(year, week){
+  const simple = new Date(Date.UTC(year, 0, 1 + (week - 1) * 7));
+  const dow = simple.getUTCDay() || 7; // dimanche -> 7
+  simple.setUTCDate(simple.getUTCDate() - dow + 1);
+  return simple;
+}
+
+function weekRangeLabel(year, week){
+  const monday = mondayOfIsoWeek(year, week);
+  const sunday = new Date(monday);
+  sunday.setUTCDate(monday.getUTCDate() + 6);
+  const fmt = d => String(d.getUTCDate()).padStart(2,'0') + '/' + String(d.getUTCMonth()+1).padStart(2,'0');
+  return fmt(monday) + ' au ' + fmt(sunday);
+}
+
+function toggleWeek(headerEl){
+  const body = headerEl.nextElementSibling;
+  body.hidden = !body.hidden;
+  headerEl.querySelector('.caret').textContent = body.hidden ? '+' : '\u2212';
+}
+
 function renderWeeklyBars(){
   const container = document.getElementById('weekly-bars');
   if(services.length === 0){
@@ -570,25 +597,53 @@ function renderWeeklyBars(){
 }
 
 function renderServicesHistory(){
-  const container = document.getElementById('services-history');
+  const container = document.getElementById('services-semaines');
   if(services.length === 0){
     container.innerHTML = '<div class="empty">Aucun service enregistré pour le moment.</div>';
     return;
   }
-  const rows = services.slice(0,25).map(s => {
-    const start = new Date(s.started_at);
-    const end = s.ended_at ? new Date(s.ended_at) : null;
-    return `<tr>
-      <td>${start.toLocaleDateString('fr-FR')}</td>
-      <td>${start.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})}</td>
-      <td>${end ? end.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}) : '— en cours —'}</td>
-      <td style="text-align:right;">${formatDuration(serviceDurationSeconds(s)).slice(0,5)}</td>
-    </tr>`;
+  const map = {};
+  services.forEach(s => {
+    const info = isoWeekInfo(new Date(s.started_at));
+    const key = info.year + '-S' + String(info.week).padStart(2,'0');
+    if(!map[key]) map[key] = { year: info.year, week: info.week, sessions: [] };
+    map[key].sessions.push(s);
+  });
+  const nowInfo = isoWeekInfo(new Date());
+  const currentKey = nowInfo.year + '-S' + String(nowInfo.week).padStart(2,'0');
+
+  const keys = Object.keys(map).sort((a,b) => b.localeCompare(a));
+
+  container.innerHTML = keys.map(key => {
+    const g = map[key];
+    const isCurrent = key === currentKey;
+    const totalSecs = g.sessions.reduce((acc,s) => acc + serviceDurationSeconds(s), 0);
+    const rows = g.sessions
+      .sort((a,b) => new Date(b.started_at) - new Date(a.started_at))
+      .map(s => {
+        const start = new Date(s.started_at);
+        const end = s.ended_at ? new Date(s.ended_at) : null;
+        return `<tr>
+          <td>${start.toLocaleDateString('fr-FR')}</td>
+          <td>${start.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})}</td>
+          <td>${end ? end.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}) : '— en cours —'}</td>
+          <td style="text-align:right;">${formatDuration(serviceDurationSeconds(s)).slice(0,5)}</td>
+        </tr>`;
+      }).join('');
+    return `<div class="week-block">
+      <div class="week-header" onclick="toggleWeek(this)">
+        <span class="range">${weekRangeLabel(g.year, g.week)}${isCurrent ? '<span class="tag">EN COURS</span>' : ''}</span>
+        <span class="summary">${formatDuration(totalSecs).slice(0,5)} · ${g.sessions.length} session(s)</span>
+        <span class="caret">${isCurrent ? '\u2212' : '+'}</span>
+      </div>
+      <div class="week-body" ${isCurrent ? '' : 'hidden'}>
+        <table>
+          <thead><tr><th>Date</th><th>Début</th><th>Fin</th><th style="text-align:right;">Durée</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>
+    </div>`;
   }).join('');
-  container.innerHTML = `<table>
-    <thead><tr><th>Date</th><th>Début</th><th>Fin</th><th style="text-align:right;">Durée</th></tr></thead>
-    <tbody>${rows}</tbody>
-  </table>`;
 }
 
 // ---------- factures ----------
@@ -663,36 +718,63 @@ function renderChiffres(){
   document.getElementById('stat-total').textContent = money(total);
   document.getElementById('stat-perso').textContent = money(perso);
 
-  const nowInfo = isoWeekInfo(new Date());
-  const weekFactures = factures.filter(f => {
-    const info = isoWeekInfo(new Date(f.created_at));
-    return info.year === nowInfo.year && info.week === nowInfo.week;
-  });
-  const weekTotal = weekFactures.reduce((acc,f) => acc + Number(f.prix_total), 0);
-  document.getElementById('stat-week-total').textContent = money(weekTotal);
-  document.getElementById('stat-week-perso').textContent = money(weekTotal * 0.2);
-  document.getElementById('stat-week-count').textContent = weekFactures.length;
+  const container = document.getElementById('chiffres-semaines');
+  if(factures.length === 0){
+    container.innerHTML = '<div class="empty">Aucune facture enregistrée pour le moment.</div>';
+    return;
+  }
 
-  const produitsMap = {};
+  const map = {};
   factures.forEach(f => {
-    if(!produitsMap[f.nom]) produitsMap[f.nom] = { qte:0, total:0 };
-    produitsMap[f.nom].qte += Number(f.quantite);
-    produitsMap[f.nom].total += Number(f.prix_total);
+    const info = isoWeekInfo(new Date(f.created_at));
+    const key = info.year + '-S' + String(info.week).padStart(2,'0');
+    if(!map[key]) map[key] = { year: info.year, week: info.week, factures: [] };
+    map[key].factures.push(f);
   });
-  const produitsEl = document.getElementById('chiffres-produits');
-  const entries = Object.entries(produitsMap).sort((a,b) => b[1].total - a[1].total);
-  if(entries.length === 0){
-    produitsEl.innerHTML = '<div class="empty">Aucune donnée pour le moment.</div>';
-  } else {
-    produitsEl.innerHTML = `<table>
-      <thead><tr><th>Produit</th><th style="text-align:right;">Qté totale</th><th style="text-align:right;">Total vendu</th></tr></thead>
-      <tbody>${entries.map(([nom,v]) => `<tr>
+  const nowInfo = isoWeekInfo(new Date());
+  const currentKey = nowInfo.year + '-S' + String(nowInfo.week).padStart(2,'0');
+
+  const keys = Object.keys(map).sort((a,b) => b.localeCompare(a));
+
+  container.innerHTML = keys.map(key => {
+    const g = map[key];
+    const isCurrent = key === currentKey;
+    const weekTotal = g.factures.reduce((acc,f) => acc + Number(f.prix_total), 0);
+    const weekPerso = weekTotal * 0.2;
+
+    const produitsMap = {};
+    g.factures.forEach(f => {
+      if(!produitsMap[f.nom]) produitsMap[f.nom] = { qte:0, total:0 };
+      produitsMap[f.nom].qte += Number(f.quantite);
+      produitsMap[f.nom].total += Number(f.prix_total);
+    });
+    const produitsRows = Object.entries(produitsMap)
+      .sort((a,b) => b[1].total - a[1].total)
+      .map(([nom,v]) => `<tr>
         <td>${escapeHtml(nom)}</td>
         <td style="text-align:right;">${v.qte}</td>
         <td style="text-align:right;">${money(v.total)}</td>
-      </tr>`).join('')}</tbody>
-    </table>`;
-  }
+      </tr>`).join('');
+
+    return `<div class="week-block">
+      <div class="week-header" onclick="toggleWeek(this)">
+        <span class="range">${weekRangeLabel(g.year, g.week)}${isCurrent ? '<span class="tag">EN COURS</span>' : ''}</span>
+        <span class="summary">${money(weekTotal)} · ${g.factures.length} facture(s)</span>
+        <span class="caret">${isCurrent ? '\u2212' : '+'}</span>
+      </div>
+      <div class="week-body" ${isCurrent ? '' : 'hidden'}>
+        <div class="mini-stats">
+          <div class="money"><span>Chiffre d'entreprise</span><b>${money(weekTotal)}</b></div>
+          <div class="perso"><span>Chiffre personnel (20%)</span><b>${money(weekPerso)}</b></div>
+          <div><span>Factures</span><b>${g.factures.length}</b></div>
+        </div>
+        <table>
+          <thead><tr><th>Produit</th><th style="text-align:right;">Qté</th><th style="text-align:right;">Total vendu</th></tr></thead>
+          <tbody>${produitsRows}</tbody>
+        </table>
+      </div>
+    </div>`;
+  }).join('');
 }
 
 // ---------- recherche produit ----------
