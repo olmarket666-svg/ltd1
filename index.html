@@ -260,6 +260,7 @@
     <button class="tab active" data-tab="services" onclick="switchTab('services')">Services</button>
     <button class="tab" data-tab="factures" onclick="switchTab('factures')">Factures</button>
     <button class="tab" data-tab="chiffres" onclick="switchTab('chiffres')">Chiffres</button>
+    <button class="tab" data-tab="recherche" onclick="switchTab('recherche')">Recherche</button>
   </div>
 
   <!-- ---- SERVICES ---- -->
@@ -354,6 +355,22 @@
     </div>
   </div>
 
+  <!-- ---- RECHERCHE ---- -->
+  <div class="panel" id="panel-recherche" hidden>
+    <div class="card">
+      <h2><span class="eyebrow">01</span> Rechercher un produit</h2>
+      <div class="facture-form" style="grid-template-columns:1fr auto;">
+        <div class="field" style="margin-bottom:0;">
+          <label>Nom du produit</label>
+          <input id="r-nom" type="text" placeholder="Ex: Burger" onkeydown="if(event.key==='Enter') searchProduit()">
+        </div>
+        <button class="btn yellow" onclick="searchProduit()">Rechercher</button>
+      </div>
+    </div>
+
+    <div id="recherche-result"></div>
+  </div>
+
   <div class="footer-note">
     Connecté à Supabase · <button onclick="disconnect()">changer de projet / déconnexion</button>
   </div>
@@ -435,7 +452,7 @@ function renderAll(){
 // ---------- tabs ----------
 function switchTab(tab){
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === tab));
-  ['services','factures','chiffres'].forEach(p => {
+  ['services','factures','chiffres','recherche'].forEach(p => {
     document.getElementById('panel-' + p).hidden = (p !== tab);
   });
 }
@@ -676,6 +693,68 @@ function renderChiffres(){
       </tr>`).join('')}</tbody>
     </table>`;
   }
+}
+
+// ---------- recherche produit ----------
+function searchProduit(){
+  const term = document.getElementById('r-nom').value.trim().toLowerCase();
+  const resultEl = document.getElementById('recherche-result');
+  if(!term){
+    resultEl.innerHTML = '<div class="card"><div class="empty">Tape un nom de produit pour lancer la recherche.</div></div>';
+    return;
+  }
+
+  const matches = factures.filter(f => f.nom.toLowerCase().includes(term));
+
+  if(matches.length === 0){
+    resultEl.innerHTML = `<div class="card"><div class="empty">Aucune vente trouvée pour "${escapeHtml(document.getElementById('r-nom').value.trim())}".</div></div>`;
+    return;
+  }
+
+  const qteTotale = matches.reduce((acc,f) => acc + Number(f.quantite), 0);
+  const chiffreEntreprise = matches.reduce((acc,f) => acc + Number(f.prix_total), 0);
+  const chiffrePerso = chiffreEntreprise * 0.2;
+
+  // détail par nom exact si plusieurs variantes matchent le terme
+  const parNom = {};
+  matches.forEach(f => {
+    if(!parNom[f.nom]) parNom[f.nom] = { qte:0, total:0 };
+    parNom[f.nom].qte += Number(f.quantite);
+    parNom[f.nom].total += Number(f.prix_total);
+  });
+  const noms = Object.keys(parNom);
+
+  resultEl.innerHTML = `
+    <div class="stat-grid">
+      <div class="stat-card">
+        <div class="eyebrow">Produit</div>
+        <div class="num" style="font-size:22px;">${escapeHtml(noms.length === 1 ? noms[0] : document.getElementById('r-nom').value.trim())}</div>
+      </div>
+      <div class="stat-card">
+        <div class="eyebrow">Quantité totale vendue</div>
+        <div class="num">${qteTotale}</div>
+      </div>
+      <div class="stat-card money">
+        <div class="eyebrow">Chiffre d'entreprise</div>
+        <div class="num">${money(chiffreEntreprise)}</div>
+      </div>
+      <div class="stat-card perso">
+        <div class="eyebrow">Chiffre personnel (20%)</div>
+        <div class="num">${money(chiffrePerso)}</div>
+      </div>
+    </div>
+    ${noms.length > 1 ? `<div class="card" style="margin-top:16px;">
+      <h2><span class="eyebrow">02</span> Détail par variante</h2>
+      <table>
+        <thead><tr><th>Nom exact</th><th style="text-align:right;">Qté</th><th style="text-align:right;">Total vendu</th></tr></thead>
+        <tbody>${noms.map(n => `<tr>
+          <td>${escapeHtml(n)}</td>
+          <td style="text-align:right;">${parNom[n].qte}</td>
+          <td style="text-align:right;">${money(parNom[n].total)}</td>
+        </tr>`).join('')}</tbody>
+      </table>
+    </div>` : ''}
+  `;
 }
 
 tryAutoConnect();
